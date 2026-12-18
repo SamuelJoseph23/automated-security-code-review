@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Set
 
 from ..models import TaintStep
+from .secrets_detector import PLACEHOLDER_HINTS, shannon_entropy
 from .taint_analyzer import PythonTaintAnalyzer
 
 
@@ -259,6 +260,11 @@ class ASTSecurityAnalyzer(ast.NodeVisitor):
                         and isinstance(node.value.value, str)
                         and len(node.value.value) > 5
                     ):
+                        secret_val = node.value.value
+                        if any(hint in secret_val.lower() for hint in PLACEHOLDER_HINTS):
+                            continue
+                        if shannon_entropy(secret_val) < 2.6 and len(set(secret_val)) < 5:
+                            continue
                         self.issues.append(
                             SecurityIssue(
                                 rule_id="CS-AST-SECRET-001",

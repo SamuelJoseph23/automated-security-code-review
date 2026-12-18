@@ -219,11 +219,14 @@ def benchmark(
     output: str = typer.Option(
         "BENCHMARKS.md", "--output", "-o", help="Write Markdown benchmark report"
     ),
+    dataset: Optional[str] = typer.Option(
+        None, "--dataset", "-d", help="Optional external JSON/JSONL/CSV benchmark dataset"
+    ),
 ) -> None:
     """Run empirical ablation benchmark (Regex vs AST+Taint vs Hybrid+ML)."""
     from benchmarks.evaluate import run_benchmark
 
-    report_md = run_benchmark(output_markdown_path=output)
+    report_md = run_benchmark(output_markdown_path=output, dataset_path=dataset)
     console.print(Panel.fit(f"Benchmark complete -> [bold]{output}[/bold]", border_style="green"))
     console.print(report_md)
 

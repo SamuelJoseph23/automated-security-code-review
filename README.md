@@ -111,7 +111,11 @@ ruff check src tests benchmarks
 bandit -r src -ll -q
 ```
 
-See [BENCHMARKS.md](BENCHMARKS.md) for the reproducible ablation study comparing **Pattern Matching Only** vs. **Pattern + AST/Taint + Tree-sitter + Secrets** vs. **Hybrid SAST + ML Triage** (Precision, Recall, F1, False Positive Rate, and scan latency).
+See [BENCHMARKS.md](BENCHMARKS.md) for the reproducible 40-case adversarial ablation study comparing **Pattern Matching Only** vs. **Pattern + AST/Taint + Tree-sitter + Secrets** vs. **Hybrid SAST + ML Triage** (Precision, Recall, F1, False Positive Rate, Youden Index, explicit FP/FN error analysis, and `GroupKFold` ML cross-validation). You can also evaluate against external datasets (e.g., OWASP Benchmark, NIST Juliet, or CVEfixes JSONL):
+
+```bash
+python main.py benchmark --dataset path/to/benchmark.jsonl
+```
 
 ---
 

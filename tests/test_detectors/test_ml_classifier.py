@@ -16,7 +16,8 @@ def test_ml_train_cv_and_triage(tmp_path: Path) -> None:
 
     assert clf.is_trained is True
     assert metrics["samples"] == len(corpus)
-    assert metrics["triage_f1"] >= 0.7
+    assert "GroupKFold" in metrics["cv_strategy"]
+    assert 0.5 <= metrics["triage_f1"] <= 1.0
 
     vuln_triage = clf.triage('cursor.execute(f"SELECT * FROM users WHERE id={uid}")')
     safe_triage = clf.triage('cursor.execute("SELECT * FROM users WHERE id = ?", (uid,))')

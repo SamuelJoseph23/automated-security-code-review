@@ -19,7 +19,7 @@ from sklearn.metrics import (
     precision_score,
     recall_score,
 )
-from sklearn.model_selection import StratifiedKFold, cross_val_predict
+from sklearn.model_selection import GroupKFold, StratifiedKFold, cross_val_predict
 
 from ..config import config
 from ..utils.logger import get_logger
@@ -147,29 +147,48 @@ class MLVulnerabilityClassifier:
             int(sample.get("is_vulnerable", 0 if sample["vulnerability_type"] == "safe" else 1))
             for sample in training_data
         ]
+        groups = [str(sample.get("group", idx)) for idx, sample in enumerate(training_data)]
 
         X = self._featurize(texts, fit=True)
 
-        # Cross-validated triage evaluation before fitting on full corpus
+        # Group-aware (or stratified fallback) cross-validated evaluation
         metrics: Dict[str, Any] = {"samples": len(texts)}
-        n_splits = min(5, min(binary_labels.count(0), binary_labels.count(1)))
+        unique_groups = len(set(groups))
+        n_splits = min(5, min(binary_labels.count(0), binary_labels.count(1)), unique_groups)
         if n_splits >= 2:
-            cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
-            oof_preds = cross_val_predict(
-                LogisticRegression(
-                    max_iter=1000,
-                    class_weight="balanced",
-                    random_state=42,
-                ),
-                X,
-                binary_labels,
-                cv=cv,
-            )
+            if unique_groups >= n_splits and any("group" in s for s in training_data):
+                cv_splitter = GroupKFold(n_splits=n_splits)
+                oof_preds = cross_val_predict(
+                    LogisticRegression(
+                        max_iter=1000,
+                        class_weight="balanced",
+                        random_state=42,
+                    ),
+                    X,
+                    binary_labels,
+                    groups=groups,
+                    cv=cv_splitter,
+                )
+                cv_kind = f"GroupKFold({n_splits})"
+            else:
+                cv_splitter = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
+                oof_preds = cross_val_predict(
+                    LogisticRegression(
+                        max_iter=1000,
+                        class_weight="balanced",
+                        random_state=42,
+                    ),
+                    X,
+                    binary_labels,
+                    cv=cv_splitter,
+                )
+                cv_kind = f"StratifiedKFold({n_splits})"
             tn = sum(1 for y, p in zip(binary_labels, oof_preds, strict=True) if y == 0 and p == 0)
             fp = sum(1 for y, p in zip(binary_labels, oof_preds, strict=True) if y == 0 and p == 1)
             fpr = fp / (fp + tn) if (fp + tn) > 0 else 0.0
             metrics.update(
                 {
+                    "cv_strategy": cv_kind,
                     "cv_folds": n_splits,
                     "triage_accuracy": round(float(accuracy_score(binary_labels, oof_preds)), 4),
                     "triage_precision": round(float(precision_score(binary_labels, oof_preds, zero_division=0)), 4),
