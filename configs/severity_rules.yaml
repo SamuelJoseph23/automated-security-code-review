@@ -1,0 +1,42 @@
+# CodeShield Severity, CWE, and OWASP Mapping Rules
+
+severity_ranks:
+  Critical: 4
+  High: 3
+  Medium: 2
+  Low: 1
+
+cwe_to_owasp:
+  CWE-22: "A01:2021-Broken Access Control"
+  CWE-78: "A03:2021-Injection"
+  CWE-79: "A03:2021-Injection"
+  CWE-89: "A03:2021-Injection"
+  CWE-94: "A03:2021-Injection"
+  CWE-120: "A06:2021-Vulnerable and Outdated Components"
+  CWE-134: "A03:2021-Injection"
+  CWE-327: "A02:2021-Cryptographic Failures"
+  CWE-328: "A02:2021-Cryptographic Failures"
+  CWE-502: "A08:2021-Software and Data Integrity Failures"
+  CWE-611: "A05:2021-Security Misconfiguration"
+  CWE-798: "A07:2021-Identification and Authentication Failures"
+  CWE-918: "A10:2021-Server-Side Request Forgery"
+
+bandit_cwe_map:
+  B101: { cwe: "CWE-703", type: "Assert Used" }
+  B102: { cwe: "CWE-94", type: "Dangerous Function Call" }
+  B105: { cwe: "CWE-798", type: "Hardcoded Credentials" }
+  B106: { cwe: "CWE-798", type: "Hardcoded Credentials" }
+  B107: { cwe: "CWE-798", type: "Hardcoded Credentials" }
+  B301: { cwe: "CWE-502", type: "Insecure Deserialization" }
+  B303: { cwe: "CWE-327", type: "Weak Cryptography" }
+  B307: { cwe: "CWE-94", type: "Dangerous Function Call" }
+  B324: { cwe: "CWE-327", type: "Weak Cryptography" }
+  B506: { cwe: "CWE-502", type: "Insecure Deserialization" }
+  B602: { cwe: "CWE-78", type: "Command Injection" }
+  B605: { cwe: "CWE-78", type: "Command Injection" }
+  B608: { cwe: "CWE-89", type: "SQL Injection" }
+  B610: { cwe: "CWE-89", type: "SQL Injection" }
+
+confidence_thresholds:
+  minimum_reportable: 0.35
+  ml_fp_threshold: 0.35

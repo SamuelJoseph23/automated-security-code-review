@@ -1,0 +1,11 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.git/
+.pytest_cache/
+reports/
+models/*.joblib
+models/*.pkl
+models/*.sha256.json
+scan_results.*

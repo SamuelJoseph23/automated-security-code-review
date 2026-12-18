@@ -1,298 +1,138 @@
-# CodeShield - Automated Security Code Review
+# CodeShield — Multi-Engine Automated Security Code Review
 
-An intelligent security code analysis tool that combines **pattern-based detection**, **AST analysis**, **machine learning**, and **static analysis** (Bandit) to identify vulnerabilities in your source code.
+**CodeShield** is a hybrid static application security testing (SAST), intra-procedural taint analysis, secrets auditing, dependency CVE (SCA), and ML false-positive triage platform built for CI/CD pipelines and security engineering workflows.
 
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![SARIF 2.1.0](https://img.shields.io/badge/SARIF-2.1.0-brightgreen.svg)](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-
-## Features
-
-- **Multi-Language Support**: Analyze Python, JavaScript, Java, C/C++, PHP, and more
-- **Multiple Detection Methods Used**:
-  -  Pattern-based vulnerability detection using regex patterns
-  -  Abstract Syntax Tree (AST) analysis for Python code
-  -  Machine Learning classifier for vulnerability prediction
-  -  Bandit integration for Python security scanning
-- **Rich CLI Interface**: Beautiful terminal output with progress indicators
-- **Interactive Dashboard**: Streamlit-based web interface for visual analysis
-- **Comprehensive Reports**: JSON and HTML report generation
-- **Severity Classification**: Critical, High, Medium, and Low severity ratings
-- **CWE Mappings**: Common Weakness Enumeration references for identified issues
-
-##  Installation
-
-### Prerequisites
-
-- Python 3.8 or higher
-- pip package manager
-
-### Quick Install
-
-```bash
-# Clone the repository
-git clone https://github.com/SamuelJoseph23/automated-security-code-review.git
-cd automated-security-code-review
-
-# Create virtual environment (recommended)
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Install the package
-pip install -e .
-```
-
-### Install Bandit (Optional but Recommended)
-
-```bash
-pip install bandit
-```
-
-##  Quick Start
-
-### Command Line Interface
-
-**Scan a single file:**
-```bash
-python main.py scan path/to/your/code.py
-```
-
-**Scan with custom output:**
-```bash
-python main.py scan path/to/code.py --output results.json
-```
-
-**Scan entire directory:**
-```bash
-python main.py scan path/to/project/ --output project_scan.json
-```
-
-**Filter by severity:**
-```bash
-python main.py scan code.py --severity high
-```
-
-**Skip HTML report generation:**
-```bash
-python main.py scan code.py --no-html
-```
-
-### Web Dashboard
-
-Launch the interactive web interface:
-
-```bash
-streamlit run dashboard.py
-```
-
-Then:
-1. Open your browser to the URL shown (typically http://localhost:8501)
-2. Upload a source code file (.py, .js, .java, .c, .cpp)
-3. View vulnerability distribution charts
-4. Inspect detailed findings in the data table
-5. Review highlighted code with line numbers
-
-## 📖 Usage Examples
-
-### Example 1: Scan Python File
-
-```bash
-python main.py scan examples/vulnerable_code/sql_injection.py
-```
-
-This will detect:
-- SQL injection vulnerabilities
-- Hardcoded credentials
-- Command injection risks
-- Dangerous function calls (eval, exec)
-
-### Example 2: Batch Scanning
-
-```bash
-# Scan all Python files in a directory
-python main.py scan src/ --severity medium
-
-# The tool automatically skips:
-# - venv, node_modules, .git directories
-# - __pycache__, build, dist folders
-```
-
-### Example 3: Custom Configuration
-
-```bash
-# Copy environment template
-cp .env.example .env
-
-# Edit .env with your configurations
-# Then run scans with custom settings
-python main.py scan myproject/
-```
-
-##  Architecture
-
-The tool uses a multi-layered approach to security analysis:
-
-```
-┌─────────────────────────────────────────┐
-│         Security Code Analyzer          │
-└─────────────────────────────────────────┘
-                  │
-        ┌─────────┼─────────┐
-        ▼         ▼         ▼
-┌──────────┐ ┌─────────┐ ┌──────────┐
-│ Pattern  │ │   AST   │ │  Bandit  │
-│ Detector │ │Analyzer │ │ Scanner  │
-└──────────┘ └─────────┘ └──────────┘
-        │         │         │
-        └─────────┼─────────┘
-                  ▼
-        ┌──────────────────┐
-        │  ML Classifier   │
-        │  (Optional)      │
-        └──────────────────┘
-                  │
-                  ▼
-        ┌──────────────────┐
-        │  Report          │
-        │  Generator       │
-        └──────────────────┘
-```
-
-For detailed architecture documentation, see [docs/architecture.md](docs/architecture.md).
-
-##  Supported Vulnerability Types
-
-- **SQL Injection** (CWE-89)
-- **Cross-Site Scripting (XSS)** (CWE-79)
-- **Command Injection** (CWE-78)
-- **Path Traversal** (CWE-22)
-- **Hardcoded Secrets** (CWE-798)
-- **Insecure Deserialization** (CWE-502)
-- **XML External Entity (XXE)** (CWE-611)
-- **Server-Side Request Forgery (SSRF)** (CWE-918)
-- **Dangerous Function Usage** (eval, exec, os.system)
-- **Weak Cryptography** (MD5, SHA1)
-- And many more...
-
-## 📊 Report Formats
-
-### JSON Report
-```json
-{
-  "file": "example.py",
-  "language": "python",
-  "vulnerabilities": [
-    {
-      "type": "SQL Injection",
-      "severity": "Critical",
-      "line": 42,
-      "description": "SQL injection detected",
-      "code_snippet": "cursor.execute(query)",
-      "cwe": "CWE-89",
-      "confidence": 0.85
-    }
-  ],
-  "summary": {
-    "total_vulnerabilities": 5,
-    "critical": 2,
-    "high": 1,
-    "medium": 2
-  }
-}
-```
-
-### HTML Report
-Interactive HTML reports with:
-- Syntax-highlighted code snippets
-- Clickable line numbers
-- Severity badges
-- Fix recommendations
-- CWE references
-
-## ⚙️ Configuration
-
-### Environment Variables
-
-Create a `.env` file (see `.env.example`):
-
-```bash
-# Logging
-LOG_LEVEL=INFO
-LOG_FILE=logs/security_scan.log
-
-# ML Model
-ML_MODEL_PATH=models/vulnerability_classifier.pkl
-
-# Custom Rules
-SEVERITY_CONFIG=configs/severity_rules.yaml
-```
-
-### Custom Patterns
-
-Edit `configs/vulnerability_patterns.yaml` to add custom detection patterns:
-
-```yaml
-custom_pattern:
-  pattern: "dangerous_function\\(.*\\)"
-  severity: High
-  description: "Dangerous function detected"
-  cwe: "CWE-XXX"
-```
-
-## Testing
-
-Run the test suite:
-
-```bash
-# Run all tests
-pytest
-
-# Run with coverage
-pytest --cov=src --cov-report=html
-
-# Run specific test file
-pytest tests/test_analyzers/test_security_analyzer.py
-```
-
-## Contributing
-
-Contributions are welcome! Please see [CONTRIBUTING.md](docs/contributing.md) for guidelines.
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-## License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## Acknowledgments
-
-- [Bandit](https://github.com/PyCQA/bandit) - Python security linter
-- [tree-sitter](https://tree-sitter.github.io/) - Multi-language parsing
-- [Streamlit](https://streamlit.io/) - Dashboard framework
-- OWASP and CWE for vulnerability classifications
-
-## Contact
-
-Samuel Joseph - [@SamuelJoseph23](https://github.com/SamuelJoseph23)
-
-Project Link: [https://github.com/SamuelJoseph23/automated-security-code-review](https://github.com/SamuelJoseph23/automated-security-code-review)
-
-## 🗺️ Roadmap
-
-- [ ] Add support for more languages (Ruby, Go, Rust)
-- [ ] API endpoint for CI/CD integration
-- [ ] GitHub Actions integration
-- [ ] VS Code extension
-- [ ] Real-time code scanning
-- [ ] Automated fix suggestions
-- [ ] Integration with SIEM tools
 
 ---
 
-**Disclaimer**: This tool is designed to assist in identifying potential security vulnerabilities. It should not be the only security measure employed. Always conduct thorough manual security reviews and testing.
+## Core Capabilities
+
+- **Intra-Procedural Python Taint & Dataflow Engine** (`src/detectors/taint_analyzer.py`)
+  - Tracks `Import` and `ImportFrom` aliases (`from os import system as run_cmd`), untrusted sources (`input()`, `sys.argv`, `request.*`), variable/f-string/`+`/`.format()` propagation, sanitizer clearing (`shlex.quote`, `html.escape`, `secure_filename`, parameterized SQL), and sensitive sinks.
+  - Emits full **source -> propagation -> sink** traces exported in JSON, HTML, Markdown, and SARIF `codeFlows`.
+- **Multi-Language Tree-sitter AST Queries** (`src/detectors/treesitter_analyzer.py`)
+  - Parses real ASTs for **Python, JavaScript/TypeScript, Java, and C/C++** using S-expression queries, eliminating false positives from comments and inert string literals.
+- **YAML-Driven Pattern Engine & Bandit Integration** (`configs/vulnerability_patterns.yaml`, `configs/severity_rules.yaml`)
+  - Configurable multi-language rules mapped to **CWE** and **OWASP Top 10 (2021)**, merged with Bandit results via multi-engine consensus deduplication.
+- **High-Signal Secrets & Git History Auditing** (`src/detectors/secrets_detector.py`)
+  - Combines provider token signatures (AWS, GitHub, Stripe, Slack, JWT, Private Keys) with **Shannon entropy** filtering, automatic secret redaction in reports, and `GitPython` commit-history scanning (`--scan-history`).
+- **Software Composition Analysis (OSV.dev)** (`src/analyzers/sca_analyzer.py`)
+  - Parses pinned dependencies (`requirements.txt`, `package.json`) and queries the **OSV.dev** batch API for known CVEs/GHSAs.
+- **Hybrid ML False-Positive Triage** (`src/detectors/ml_classifier.py`)
+  - Combines word & character n-gram TF-IDF with domain security features (sanitizer presence, parameterization placeholders, interpolation operators, Shannon entropy), trained on balanced vulnerable vs. patched pairs with **SHA-256 integrity-verified** `joblib` persistence.
+- **Deterministic Auto-Remediation & Verification** (`src/detectors/remediation_engine.py`)
+  - Generates unified `diff` patches for deterministic fixes (`yaml.load` -> `yaml.safe_load`, `hashlib.md5` -> `hashlib.sha256`, `shell=True` -> `shell=False`, `.innerHTML` -> `.textContent`, `gets()` -> `fgets()`) and re-parses Python ASTs to verify syntactic validity.
+- **Standards-Compliant Reporting & CI/CD Gating**
+  - **SARIF 2.1.0** (with `codeFlows`) for GitHub Code Scanning, XSS-safe **Jinja2 autoescaped HTML**, **Markdown** PR summaries, **JSON**, inline `# codeshield: ignore` suppressions, baseline fingerprinting, `--diff` PR-only scanning, and `--fail-on` severity gates.
+- **REST API, Streamlit Workbench & Docker**
+  - FastAPI service (`src/api.py`), interactive Streamlit dashboard (`dashboard.py`), and containerized execution (`Dockerfile`).
+
+---
+
+## Architecture
+
+```
+Source / Repo / Git Diff
+   │
+   ├──► YAML Pattern Engine ──────────┐
+   ├──► Tree-sitter AST Queries ──────┤
+   ├──► Python AST + Taint Engine ────┼──► Consensus Deduplication
+   ├──► Secrets + Shannon Entropy ────┤      & Suppression / Baseline
+   └──► Bandit (Python) ──────────────┘             │
+                                                    ▼
+                                       Hybrid ML Triage + Auto-Fix Diff
+                                                    │
+         ┌──────────────┬──────────────┬────────────┴────────────┐
+         ▼              ▼              ▼                         ▼
+    SARIF 2.1.0    HTML (Jinja2)   Markdown / JSON        FastAPI / Streamlit
+```
+
+---
+
+## Quick Start
+
+### Installation
+
+```bash
+git clone https://github.com/SamuelJoseph23/automated-security-code-review.git
+cd automated-security-code-review
+
+python -m venv venv
+# Windows: venv\Scripts\activate | Linux/macOS: source venv/bin/activate
+pip install -r requirements.txt
+pip install -e .
+```
+
+### CLI Usage
+
+```bash
+# Scan a directory and generate JSON, SARIF 2.1.0, Markdown, and HTML reports
+python main.py scan examples/vulnerable_code/ --output reports/scan.json --format all
+
+# Fail CI build if any High or Critical findings remain
+python main.py scan src/ --severity medium --fail-on high
+
+# PR diff-only scan + OSV.dev dependency audit + git history secret scan
+python main.py scan . --diff HEAD~1 --sca --scan-history --format sarif -o reports/pr.sarif
+
+# Train & cross-validate the hybrid ML triage model (or supply --dataset path/to/cvefixes.jsonl)
+python main.py train-ml
+
+# Run empirical ablation benchmarks (writes BENCHMARKS.md)
+python main.py benchmark
+
+# Start FastAPI microservice
+python main.py serve --host 0.0.0.0 --port 8000
+```
+
+### Interactive Dashboard & Docker
+
+```bash
+# Launch Streamlit dashboard
+streamlit run dashboard.py
+
+# Or run via Docker
+docker build -t codeshield:latest .
+docker run -p 8000:8000 codeshield:latest
+```
+
+---
+
+## Testing & Empirical Benchmarks
+
+Run the full test suite and linting checks:
+
+```bash
+pytest --cov=src --cov-report=term-missing
+ruff check src tests benchmarks
+bandit -r src -ll -q
+```
+
+See [BENCHMARKS.md](BENCHMARKS.md) for the reproducible ablation study comparing **Pattern Matching Only** vs. **Pattern + AST/Taint + Tree-sitter + Secrets** vs. **Hybrid SAST + ML Triage** (Precision, Recall, F1, False Positive Rate, and scan latency).
+
+---
+
+## Inline Suppressions & Baselines
+
+Suppress a reviewed finding inline:
+
+```python
+# codeshield: ignore CWE-94 reason="Evaluates static internal config literal"
+val = eval("1 + 2")
+```
+
+Or snapshot an existing repository baseline:
+
+```bash
+python main.py scan . --write-baseline .codeshield-baseline.json
+python main.py scan . --baseline .codeshield-baseline.json --fail-on high
+```
+
+---
+
+## License
+
+MIT License — developed by Samuel Joseph ([@SamuelJoseph23](https://github.com/SamuelJoseph23)).

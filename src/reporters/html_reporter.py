@@ -1,136 +1,139 @@
-import os
-import json
-from datetime import datetime
+"""XSS-safe Jinja2 HTML report generator for CodeShield scan results."""
 
-def generate_html_report(scan_results, output_path="scan_results.html"):
-    """
-    Generates a standalone HTML report from the scan results.
-    scan_results can be either a single dict or a list of dicts.
-    """
-    
-    # Handle both list and single dict inputs
-    if isinstance(scan_results, list):
-        # Multiple scan results - aggregate them
-        all_vulns = []
-        total_files = len(scan_results)
-        total_issues = 0
-        
-        for result in scan_results:
-            vulns = result.get("vulnerabilities", [])
-            # Add file name to each vulnerability if not present
-            for vuln in vulns:
-                if 'file' not in vuln:
-                    vuln['file'] = result.get('file', 'Unknown')
-            all_vulns.extend(vulns)
-        
-        total_issues = len(all_vulns)
-        vulnerabilities = all_vulns
-        scan_duration = 0
-    else:
-        # Single scan result
-        summary = scan_results.get("summary", {})
-        vulnerabilities = scan_results.get("vulnerabilities", [])
-        
-        total_files = summary.get("total_files", 1)
-        total_issues = summary.get("total_issues", len(vulnerabilities))
-        scan_duration = summary.get("scan_duration", 0)
-    
-    # Generate the vulnerability rows using a standard python loop
-    vuln_rows_html = ""
-    if not vulnerabilities:
-        vuln_rows_html = """
-        <div class="no-issues">
-            <h3>No vulnerabilities found</h3>
-            <p>Great job! Your code passed all security checks.</p>
-        </div>
-        """
-    else:
-        for vuln in vulnerabilities:
-            # Color code severity
-            severity_class = vuln.get('severity', 'low').lower()
-            
-            vuln_rows_html += f"""
-            <div class="vuln-card {severity_class}">
-                <div class="vuln-header">
-                    <span class="severity-badge {severity_class}">{vuln.get('severity', 'UNKNOWN').upper()}</span>
-                    <span class="vuln-type">{vuln.get('type', 'Unknown Issue')}</span>
-                </div>
-                <div class="vuln-body">
-                    <p><strong>Description:</strong> {vuln.get('description', 'No description provided')}</p>
-                    <p><strong>File:</strong> <code>{vuln.get('file', 'N/A')}</code> : Line {vuln.get('line', '?')}</p>
-                    <div class="code-snippet">
-                        <pre>{vuln.get('code', '')}</pre>
-                    </div>
-                    <p class="recommendation"><strong>Fix:</strong> {vuln.get('recommendation', 'Review manually')}</p>
-                </div>
-            </div>
-            """
+from __future__ import annotations
 
-    # Complete HTML Template
-    html_content = f"""<!DOCTYPE html>
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Union
+
+from jinja2 import Environment, select_autoescape
+
+HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Security Scan Report</title>
-    <style>
-        body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #333; max-width: 1200px; margin: 0 auto; padding: 20px; background: #f4f6f8; }}
-        .header {{ background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }}
-        .summary-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-top: 20px; }}
-        .stat-card {{ background: #f8f9fa; padding: 15px; border-radius: 6px; text-align: center; border: 1px solid #e1e4e8; }}
-        .stat-value {{ font-size: 24px; font-weight: bold; color: #0366d6; }}
-        .stat-label {{ color: #586069; font-size: 14px; }}
-        
-        .vuln-card {{ background: #fff; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 15px; overflow: hidden; border-left: 5px solid #ccc; }}
-        .vuln-card.high {{ border-left-color: #d73a49; }}
-        .vuln-card.medium {{ border-left-color: #f9c513; }}
-        .vuln-card.low {{ border-left-color: #2ea44f; }}
-        
-        .vuln-header {{ padding: 12px 20px; background: #f6f8fa; border-bottom: 1px solid #eaecef; display: flex; align-items: center; gap: 15px; }}
-        .vuln-body {{ padding: 20px; }}
-        
-        .severity-badge {{ padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: bold; color: #fff; }}
-        .severity-badge.high {{ background: #d73a49; }}
-        .severity-badge.medium {{ background: #b08800; color: white; }}
-        .severity-badge.low {{ background: #2ea44f; }}
-        
-        .code-snippet {{ background: #f6f8fa; padding: 10px; border-radius: 4px; overflow-x: auto; margin: 10px 0; border: 1px solid #eaecef; }}
-        .recommendation {{ background: #eefcfd; padding: 10px; border-left: 4px solid #0366d6; margin-top: 15px; }}
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CodeShield Security Scan Report</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --text: #e2e8f0; --muted: #94a3b8; --border: #334155; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); max-width: 1200px; margin: 0 auto; padding: 24px; line-height: 1.5; }
+    .header { background: var(--card); border: 1px solid var(--border); padding: 24px; border-radius: 10px; margin-bottom: 24px; }
+    .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-top: 16px; }
+    .stat-card { background: #0f172a; padding: 14px; border-radius: 8px; text-align: center; border: 1px solid var(--border); }
+    .stat-value { font-size: 26px; font-weight: 700; color: #38bdf8; }
+    .stat-label { font-size: 13px; color: var(--muted); }
+    .vuln-card { background: var(--card); border: 1px solid var(--border); border-left: 5px solid #64748b; border-radius: 8px; margin-bottom: 16px; overflow: hidden; }
+    .vuln-card.critical { border-left-color: #ef4444; }
+    .vuln-card.high { border-left-color: #f97316; }
+    .vuln-card.medium { border-left-color: #eab308; }
+    .vuln-card.low { border-left-color: #22c55e; }
+    .vuln-header { padding: 12px 18px; background: rgba(15,23,42,0.6); border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .badge { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; }
+    .badge.critical { background: #dc2626; }
+    .badge.high { background: #ea580c; }
+    .badge.medium { background: #ca8a04; }
+    .badge.low { background: #16a34a; }
+    .tag { background: #334155; color: #e2e8f0; padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+    .vuln-body { padding: 18px; }
+    pre { background: #020617; color: #f8fafc; padding: 12px; border-radius: 6px; overflow-x: auto; border: 1px solid var(--border); font-size: 13px; }
+    .fix-box { background: rgba(56,189,248,0.08); border-left: 3px solid #38bdf8; padding: 10px 14px; border-radius: 4px; margin-top: 10px; }
+    .trace-list { margin: 8px 0; padding-left: 20px; color: #cbd5e1; font-size: 13px; }
+  </style>
 </head>
 <body>
-    <div class="header">
-        <h1>Security Code Review Report</h1>
-        <p>Generated on {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}</p>
-        
-        <div class="summary-grid">
-            <div class="stat-card">
-                <div class="stat-value">{total_issues}</div>
-                <div class="stat-label">Issues Found</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-value">{total_files}</div>
-                <div class="stat-label">Files Scanned</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-value">{scan_duration:.2f}s</div>
-                <div class="stat-label">Scan Duration</div>
-            </div>
-        </div>
+  <div class="header">
+    <h1>CodeShield Security Code Review Report</h1>
+    <p style="color: var(--muted);">Generated {{ generated_at }} UTC</p>
+    <div class="summary-grid">
+      <div class="stat-card"><div class="stat-value">{{ total_files }}</div><div class="stat-label">Files Scanned</div></div>
+      <div class="stat-card"><div class="stat-value">{{ total_issues }}</div><div class="stat-label">Total Findings</div></div>
+      <div class="stat-card"><div class="stat-value" style="color:#ef4444">{{ counts.Critical }}</div><div class="stat-label">Critical</div></div>
+      <div class="stat-card"><div class="stat-value" style="color:#f97316">{{ counts.High }}</div><div class="stat-label">High</div></div>
+      <div class="stat-card"><div class="stat-value" style="color:#eab308">{{ counts.Medium }}</div><div class="stat-label">Medium</div></div>
+      <div class="stat-card"><div class="stat-value" style="color:#22c55e">{{ counts.Low }}</div><div class="stat-label">Low</div></div>
     </div>
+  </div>
 
-    <div class="results-container">
-        {vuln_rows_html}
-    </div>
+  {% if not vulnerabilities %}
+    <div class="header"><h3>No vulnerabilities found</h3><p>All analyzed files passed enabled security checks.</p></div>
+  {% else %}
+    {% for v in vulnerabilities %}
+      {% set sev_cls = (v.severity | lower) %}
+      <div class="vuln-card {{ sev_cls }}">
+        <div class="vuln-header">
+          <span class="badge {{ sev_cls }}">{{ v.severity | upper }}</span>
+          <strong>{{ v.type }}</strong>
+          <span class="tag">{{ v.rule_id }}</span>
+          {% if v.cwe %}<span class="tag">{{ v.cwe }}</span>{% endif %}
+          {% if v.owasp %}<span class="tag">{{ v.owasp }}</span>{% endif %}
+          {% if v.ml_triage %}<span class="tag">ML: {{ v.ml_triage.triage_verdict }} ({{ v.ml_triage.vulnerable_probability }})</span>{% endif %}
+        </div>
+        <div class="vuln-body">
+          <p><strong>Location:</strong> <code>{{ v.file }}:{{ v.line }}</code> | <strong>Engines:</strong> {{ (v.detection_engines or [v.detection_method]) | join(', ') }} | <strong>Confidence:</strong> {{ v.confidence }}</p>
+          <p>{{ v.description }}</p>
+          {% if v.code_snippet %}
+            <pre><code>{{ v.code_snippet }}</code></pre>
+          {% endif %}
+          {% if v.taint_trace %}
+            <p><strong>Intra-Procedural Taint Trace:</strong></p>
+            <ol class="trace-list">
+              {% for step in v.taint_trace %}
+                <li><strong>[{{ step.kind | upper }}]</strong> Line {{ step.line }} (<code>{{ step.symbol }}</code>): <code>{{ step.code }}</code></li>
+              {% endfor %}
+            </ol>
+          {% endif %}
+          <div class="fix-box"><strong>Remediation:</strong> {{ v.fix_recommendation or 'Review manually.' }}</div>
+          {% if v.patch %}
+            <p style="margin-top:10px;"><strong>Suggested Patch (AST verified: {{ v.patch.verified }}):</strong></p>
+            <pre><code>{{ v.patch.unified_diff }}</code></pre>
+          {% endif %}
+        </div>
+      </div>
+    {% endfor %}
+  {% endif %}
 </body>
 </html>
-    """
+"""
 
-    # Write file
-    try:
-        with open(output_path, 'w', encoding='utf-8') as f:
-            f.write(html_content)
-        print(f"DONE: HTML Report generated: {output_path}")
-    except Exception as e:
-        print(f"ERROR: Failed to generate HTML report: {e}")
+_JINJA_ENV = Environment(autoescape=select_autoescape(["html", "xml"]))
 
+
+def generate_html_report(
+    scan_results: Union[Dict[str, Any], List[Dict[str, Any]]],
+    output_path: str = "scan_results.html",
+) -> Path:
+    """Render an autoescaped, XSS-safe standalone HTML security report."""
+    file_results = scan_results if isinstance(scan_results, list) else [scan_results]
+    all_vulns: List[Dict[str, Any]] = []
+
+    for res in file_results:
+        fname = res.get("file", "Unknown")
+        for vuln in res.get("vulnerabilities", []):
+            item = dict(vuln)
+            item.setdefault("file", fname)
+            if "code_snippet" not in item and "code" in item:
+                item["code_snippet"] = item["code"]
+            if "fix_recommendation" not in item and "recommendation" in item:
+                item["fix_recommendation"] = item["recommendation"]
+            all_vulns.append(item)
+
+    counts = {
+        "Critical": sum(1 for v in all_vulns if v.get("severity") == "Critical"),
+        "High": sum(1 for v in all_vulns if v.get("severity") == "High"),
+        "Medium": sum(1 for v in all_vulns if v.get("severity") == "Medium"),
+        "Low": sum(1 for v in all_vulns if v.get("severity") == "Low"),
+    }
+
+    template = _JINJA_ENV.from_string(HTML_TEMPLATE)
+    rendered = template.render(
+        generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+        total_files=len(file_results),
+        total_issues=len(all_vulns),
+        counts=counts,
+        vulnerabilities=all_vulns,
+    )
+
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(rendered, encoding="utf-8")
+    return out
