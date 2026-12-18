@@ -1,372 +1,93 @@
-# Architecture Documentation
+# CodeShield Architecture Documentation
 
 ## Overview
 
-The Automated Security Code Review tool employs a **multi-layered detection architecture** that combines different analysis techniques to identify security vulnerabilities in source code. This approach maximizes detection coverage while minimizing false positives.
+CodeShield employs a **multi-layered static analysis and empirical ML triage architecture** designed to maximize vulnerability recall while minimizing false positives. All analysis executes locally (except optional OSV.dev dependency CVE lookups).
 
 ## System Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                    User Interface Layer                      │
-├──────────────────────────┬──────────────────────────────────┤
-│     CLI (Typer/Rich)     │   Web Dashboard (Streamlit)      │
-└──────────────────────────┴──────────────────────────────────┘
-                             ▼
-┌─────────────────────────────────────────────────────────────┐
-│                 SecurityCodeAnalyzer                         │
-│              (Main Orchestration Layer)                      │
-└─────────────────────────────────────────────────────────────┘
-                             ▼
-┌──────────────┬──────────────┬──────────────┬────────────────┐
-│   Pattern    │     AST      │   Bandit     │      ML        │
-│   Detector   │   Analyzer   │   Scanner    │  Classifier    │
-└──────────────┴──────────────┴──────────────┴────────────────┘
-                             ▼
-┌─────────────────────────────────────────────────────────────┐
-│                    Reporter Layer                            │
-│              (JSON, HTML, Console)                           │
-└─────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│                         User & CI Interface Layer                       │
+├──────────────────────┬──────────────────────────┬───────────────────────┤
+│   CLI (Typer/Rich)   │  REST API (FastAPI)      │  Workbench (Streamlit)│
+└──────────────────────┴──────────────────────────┴───────────────────────┘
+                                    │
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                         SecurityCodeAnalyzer                            │
+│                    (Orchestration & Deduplication)                      │
+├──────────────────┬──────────────────┬─────────────────┬─────────────────┤
+│  Pattern Engine  │ Tree-sitter AST  │ Python AST +    │ Secrets +       │
+│  (YAML Rules)    │ Queries (.py/js/ │ Taint Analyzer  │ Shannon Entropy │
+│                  │ java/c/cpp)      │ (Source->Sink)  │ & Git History   │
+└──────────────────┴──────────────────┴─────────────────┴─────────────────┘
+         │                                                       │
+         ▼                                                       ▼
+┌──────────────────┐                               ┌─────────────────────┐
+│ Bandit (Python)  │                               │ OSV.dev SCA Scanner │
+└──────────────────┘                               └─────────────────────┘
+                                    │
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│             Post-Processing, Suppression & Remediation Layer            │
+│  • Multi-engine consensus deduplication & CWE/OWASP normalization       │
+│  • Inline `# codeshield: ignore` & SHA-256 baseline fingerprinting      │
+│  • Hybrid ML false-positive triage (TF-IDF + structural security feats) │
+│  • Deterministic unified-diff patch generation & AST verification       │
+└─────────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                            Reporter Layer                               │
+│       SARIF 2.1.0 (codeFlows)  │  Jinja2 HTML (Autoescaped)  │ MD/JSON  │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Core Components
 
-### 1. SecurityCodeAnalyzer
-**Location**: `src/analyzers/security_analyzer.py`
-
-**Purpose**: Main orchestration component that coordinates all detection methods.
-
-**Responsibilities**:
-- File and directory scanning
-- Language detection
-- Coordinating multiple analyzers
-- Result aggregation
-- Summary generation
-
-**Key Methods**:
-- `analyze_file(file_path)`: Analyzes a single file
-- `analyze_directory(directory, extensions)`: Scans all files in a directory
-- `_run_bandit(file_path)`: Executes Bandit scan for Python files
-- `_detect_language(path)`: Determines programming language from file extension
-
-**Workflow**:
-1. Read source file
-2. Detect programming language
-3. Run pattern-based detection
-4. Run AST analysis (Python only)
-5. Run Bandit scan (Python only)
-6. Optionally run ML classification
-7. Aggregate results and generate summary
-
----
-
-### 2. Pattern-Based Detector
-**Location**: `src/detectors/pattern_detector.py`
-
-**Purpose**: Detect vulnerabilities using regex pattern matching.
-
-**Detection Patterns**:
-- SQL Injection
-- XSS (Cross-Site Scripting)
-- Command Injection
-- Path Traversal
-- Hardcoded Secrets (API keys, passwords)
-- SSRF (Server-Side Request Forgery)
-- XXE (XML External Entity)
-- Insecure Deserialization
-- Weak Cryptography
-
-**Language Support**:
-- Python
-- JavaScript/TypeScript
-- Java
-- C/C++
-- PHP
-- Go
-- Ruby
-
-**Confidence Scoring**:
-Patterns are scored based on:
-- Specificity of the match
-- Context of surrounding code
-- Presence of dangerous function calls
-- Hardcoded values
-
-**Data Structure**:
-```python
-@dataclass
-class Vulnerability:
-    type: str                    # Vulnerability type
-    severity: str                # Critical/High/Medium/Low
-    line: int                    # Line number
-    code_snippet: str            # Vulnerable code
-    description: str             # Issue description
-    exploit_scenario: str        # How it could be exploited
-    fix_recommendation: str      # How to fix it
-    cwe: str                     # CWE identifier
-    confidence: float            # 0.0 to 1.0
-```
-
----
-
-### 3. AST Security Analyzer
-**Location**: `src/detectors/ast_analyzer.py`
-
-**Purpose**: Perform deep code analysis using Abstract Syntax Trees (Python only).
-
-**Detection Capabilities**:
-- Dangerous imports (os, subprocess, pickle, etc.)
-- Hardcoded credentials in variable assignments
-- Command injection via subprocess with shell=True
-- Dangerous function calls (eval, exec, compile)
-- SQL query construction patterns
-
-**Advantages**:
-- **Context-aware**: Understands code structure
-- **Fewer false positives**: Can differentiate between safe and unsafe patterns
-- **Detailed analysis**: Tracks data flow and variable usage
-
-**Example Detection**:
-```python
-# Pattern detector might miss this:
-cmd = user_input
-os.system(cmd)  # AST detects this as command injection
-
-# AST can trace:
-password = "secret123"  # Hardcoded credential detected
-api_key = os.getenv("KEY")  # Safe pattern, not flagged
-```
-
----
-
-### 4. ML Vulnerability Classifier
-**Location**: `src/detectors/ml_classifier.py`
-
-**Purpose**: Machine learning-based classification of code snippets for vulnerability prediction.
-
-**Model**: 
-- Algorithm: Random Forest Classifier
-- Features: TF-IDF vectorization of code snippets
-- Labels: Vulnerability types
-
-**Training Data**:
-- Synthetic training data generated from known vulnerable patterns
-- Real-world examples from CVE databases
-
-**Prediction Output**:
-- Vulnerability type prediction
-- Confidence score (0.0 to 1.0)
-
-**Integration**:
-- Runs after other detectors
-- Provides ML-based confidence scoring for detected issues
-- Can identify variants of known vulnerability patterns
-
----
-
-### 5. Bandit Integration
-**Location**: Integrated in `SecurityCodeAnalyzer._run_bandit()`
-
-**Purpose**: Leverage the Bandit static analysis tool for Python security issues.
-
-**Coverage**:
-- Standard Python security anti-patterns
-- CWE-mapped issues
-- Official security best practices
-
-**Process**:
-1. Execute Bandit as subprocess
-2. Parse JSON output
-3. Convert to internal vulnerability format
-4. Merge with other detection results
-
----
-
-## Detection Flow
-
-### Single File Analysis
-
-```
-┌─────────────────┐
-│  Input: file    │
-└────────┬────────┘
-         ▼
-┌─────────────────┐
-│  Detect Lang    │
-└────────┬────────┘
-         ▼
-┌─────────────────┐
-│  Read Code      │
-└────────┬────────┘
-         ▼
-    ┌────┴────┐
-    ▼         ▼
-┌─────┐   ┌─────┐
-│ Pat │   │ AST │
-│ tern│   │ Ana │
-└──┬──┘   └──┬──┘
-   │         │
-   └────┬────┘
-        ▼
-   ┌─────────┐
-   │ Bandit  │
-   └────┬────┘
-        ▼
-   ┌─────────┐
-   │   ML    │
-   └────┬────┘
-        ▼
-   ┌─────────┐
-   │ Merge   │
-   │Results  │
-   └────┬────┘
-        ▼
-   ┌─────────┐
-   │Summary  │
-   └─────────┘
-```
-
-### Directory Scanning
-
-```
-┌──────────────────┐
-│  Input: dir      │
-└────────┬─────────┘
-         ▼
-┌──────────────────┐
-│  Discover Files  │
-│  (recursive)     │
-└────────┬─────────┘
-         ▼
-┌──────────────────┐
-│  Filter Skip     │
-│  Directories     │
-└────────┬─────────┘
-         ▼
-┌──────────────────┐
-│  For Each File:  │
-│  - Analyze File  │
-│  - Collect       │
-└────────┬─────────┘
-         ▼
-┌──────────────────┐
-│  Aggregate       │
-│  All Results     │
-└──────────────────┘
-```
-
-**Skipped Directories**:
-- `venv`, `env`, `ENV`
-- `node_modules`
-- `.git`
-- `__pycache__`
-- `build`, `dist`
-- `.pytest_cache`
-
----
-
-## Reporting Architecture
-
-### Report Generators
-
-**JSON Reporter** (`src/reporters/json_reporter.py`):
-- Structured data format
-- Machine-readable
-- Used for CI/CD integration
-- Includes all vulnerability details
-
-**HTML Reporter** (`src/reporters/html_reporter.py`):
-- Human-readable format
-- Syntax highlighting
-- Interactive elements
-- Severity badges
-- Fix recommendations
-
-**Console Reporter** (`src/reporters/console_reporter.py`):
-- Rich terminal output
-- Color-coded severity levels
-- Progress indicators
-- Summary statistics
-
----
-
-## Data Flow
-
-### Input Processing
-```
-Source File → Language Detection → Code Reading → Encoding Handling
-```
-
-### Analysis Pipeline
-```
-Raw Code → Pattern Matching → AST Parsing → Bandit Scan → ML Prediction
-```
-
-### Output Generation
-```
-Vulnerabilities → Deduplication → Severity Ranking → Report Formatting
-```
-
----
-
-## Configuration
-
-### Pattern Configuration
-**File**: `configs/vulnerability_patterns.yaml`
-
-Defines regex patterns for vulnerability detection across languages.
-
-### Severity Rules
-**File**: `configs/severity_rules.yaml`
-
-Maps vulnerability types to severity levels and CWE identifiers.
-
----
-
-## Extensibility
-
-### Adding New Languages
-
-1. Update `_detect_language()` method in `SecurityCodeAnalyzer`
-2. Add patterns to `vulnerability_patterns.yaml`
-3. Optionally add AST parser for the language
-
-### Adding New Vulnerability Types
-
-1. Define pattern in `PatternBasedDetector._load_vulnerability_patterns()`
-2. Add to training data for ML classifier
-3. Update severity rules configuration
-
-### Adding New Detection Methods
-
-1. Create detector in `src/detectors/`
-2. Integrate in `SecurityCodeAnalyzer.analyze_file()`
-3. Add result transformation logic
-
----
-
-## Performance Considerations
-
-- **Parallel Processing**: Directory scans can be parallelized (future enhancement)
-- **Caching**: ML model is loaded once and reused
-- **Incremental Analysis**: Only changed files need re-scanning (future enhancement)
-- **Skip Patterns**: Efficiently skip irrelevant directories
-
----
-
-## Security & Privacy
-
-- **No External Calls**: All analysis runs locally
-- **No Code Transmission**: Source code never leaves the machine
-- **Configurable**: All settings can be controlled via environment variables
-
----
-
-## Future Architecture Enhancements
-
-- **Plugin System**: Allow third-party detectors
-- **Distributed Scanning**: Support for large codebases
-- **Real-time Analysis**: VS Code / IDE integration
-- **API Gateway**: RESTful API for remote scanning
-- **Database Backend**: Store historical scan results
-- **Automated Remediation**: Suggest code fixes via LLM
+### 1. SecurityCodeAnalyzer (`src/analyzers/security_analyzer.py`)
+Coordinates per-file and directory/diff scans:
+- Detects language via `Config.detect_language()` across Python, JavaScript/TypeScript, Java, C/C++, PHP, Go, and Ruby.
+- Executes Pattern, Secrets/Entropy, Tree-sitter AST, Python AST + Taint, and Bandit engines.
+- Normalizes all outputs to `Finding` (`src/models.py`) with CWE and OWASP Top 10 (2021) mappings from `configs/severity_rules.yaml`.
+- Deduplicates overlapping detections on `(file, line, CWE/type)`, merging engine lists, preserving taint traces, and boosting multi-engine consensus confidence.
+- Applies inline `# codeshield: ignore` annotations, baseline fingerprints, minimum severity filtering, ML triage scoring, and automated remediation diffs.
+
+### 2. Python Intra-Procedural Taint Analyzer (`src/detectors/taint_analyzer.py`)
+Models **Source → Propagation → Sanitizer → Sink** flows inside module and function scopes:
+- **Import Alias Resolution**: Tracks `import mod as alias` and `from mod import fn as alias`.
+- **Sources**: `input()`, `sys.argv`, `os.environ`, web request attributes (`request.args`, `request.form`, `request.json`, etc.), and untrusted handler parameters.
+- **Propagation**: Variable assignments, augmented assignments, binary concatenation (`+`, `%`), f-strings (`ast.JoinedStr`), and `.format()` calls.
+- **Sanitizers**: Clears taint upon encountering `shlex.quote`, `html.escape`, `markupsafe.escape`, `os.path.basename`, `secure_filename`, or parameterized SQL bindings.
+- **Sinks**: `os.system`, `os.popen`, `subprocess.*(shell=True)`, `eval`, `exec`, `execute`/`executemany`, `open`, `requests.get/post`, and `urllib.request.urlopen`.
+
+### 3. Tree-sitter Multi-Language Analyzer (`src/detectors/treesitter_analyzer.py`) & `CodeParser` (`src/analyzers/code_parser.py`)
+- Uses `tree-sitter` grammars (`python`, `javascript`, `java`, `cpp`) and S-expression queries to detect structural vulnerabilities without false positives from comments or inert string literals.
+- Computes LOC, SLOC, and cyclomatic complexity metrics via `radon`.
+
+### 4. YAML Pattern Engine (`src/detectors/pattern_detector.py`)
+- Loads rules dynamically from `configs/vulnerability_patterns.yaml` (no hardcoded rule duplication).
+- Skips comment-only lines and applies confidence penalties when safe idioms (e.g., `SafeLoader`, `DOMPurify`, `PreparedStatement`, `strncpy`) appear.
+
+### 5. Secrets & Git History Detector (`src/detectors/secrets_detector.py`)
+- Matches high-confidence provider signatures (AWS, GitHub, Stripe, Slack, Private Keys, JWT) and generic assignments filtered by placeholder exclusion and **Shannon entropy**.
+- Redacts detected secret values in all emitted snippets (`AKIA****MPLE`).
+- Audits historical commits via `GitPython` (`--scan-history`) to catch deleted secrets.
+
+### 6. Software Composition Analysis (`src/analyzers/sca_analyzer.py`)
+- Discovers pinned dependencies in `requirements*.txt` (PyPI) and `package.json` (npm) and queries the **OSV.dev** batch API (`https://api.osv.dev/v1/querybatch`) for known advisories.
+
+### 7. Hybrid ML False-Positive Triage (`src/detectors/ml_classifier.py`)
+- Trained on a balanced vulnerable-vs-patched corpus (`src/detectors/training_corpus.py`) or external JSON/JSONL/CSV datasets.
+- Combines word n-gram TF-IDF, character n-gram TF-IDF, and 8 structural security features (concatenation, interpolation, sanitizer presence, sink presence, parameterization placeholders, env lookups, Shannon entropy, snippet length).
+- Persisted via `joblib` alongside a **SHA-256 integrity manifest** (`.sha256.json`) verified before deserialization.
+
+### 8. Deterministic Remediation Engine (`src/detectors/remediation_engine.py`)
+- Generates unified `diff` patches for deterministic fixes (e.g., `yaml.load` → `yaml.safe_load`, `hashlib.md5/sha1` → `hashlib.sha256`, `subprocess(..., shell=True)` → `shell=False`, `.innerHTML` → `.textContent`, `gets()` → `fgets()`).
+- Re-parses patched Python source with `ast.parse()` to mark syntactic verification status.
+
+### 9. Reporting Layer (`src/reporters/`)
+- **SARIF 2.1.0** (`sarif_reporter.py`): Emits OASIS-compliant SARIF with rule metadata, CWE/OWASP tags, fingerprints, and `codeFlows` for taint traces.
+- **HTML** (`html_reporter.py`): Uses Jinja2 with strict `autoescape=True` to prevent stored XSS from scanned payloads.
+- **Markdown** (`markdown_reporter.py`) & **JSON** (`json_reporter.py`): Structured summaries for PR comments and automation.

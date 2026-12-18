@@ -4,9 +4,9 @@ Evaluated on **21** labeled vulnerable & safe/patched test cases (Python, JavaSc
 
 | Engine Configuration | Precision | Recall | F1 Score | False Positive Rate | Avg Latency (ms/file) | TP / FP / TN / FN |
 |---|---:|---:|---:|---:|---:|---|
-| Pattern Matching Only | 100.00% | 54.55% | 70.59% | 0.00% | 0.11 ms | 6 / 0 / 10 / 5 |
-| Pattern + AST/Taint + Tree-sitter + Secrets | 100.00% | 100.00% | 100.00% | 0.00% | 4.31 ms | 11 / 0 / 10 / 0 |
-| Hybrid SAST + ML False-Positive Triage | 100.00% | 100.00% | 100.00% | 0.00% | 10.48 ms | 11 / 0 / 10 / 0 |
+| Pattern Matching Only | 100.00% | 54.55% | 70.59% | 0.00% | 0.12 ms | 6 / 0 / 10 / 5 |
+| Pattern + AST/Taint + Tree-sitter + Secrets | 100.00% | 100.00% | 100.00% | 0.00% | 4.15 ms | 11 / 0 / 10 / 0 |
+| Hybrid SAST + ML False-Positive Triage | 100.00% | 100.00% | 100.00% | 0.00% | 10.01 ms | 11 / 0 / 10 / 0 |
 
 ## ML Triage Cross-Validation Metrics
 
